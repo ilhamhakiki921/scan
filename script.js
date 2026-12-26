@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const kanvas = $('kanvas'), ctx = kanvas.getContext('2d');
 let antrean = [], sumber = null, sudut = [], aktif = -1, halaman = [];
 
-$('pilih').onchange = e => {
+$('pilih').onchange = $('kamera').onchange = e => {
     antrean.push(...e.target.files);
     e.target.value = '';
     if (!sumber) berikutnya();
@@ -10,7 +10,7 @@ $('pilih').onchange = e => {
 
 function berikutnya() {
     const file = antrean.shift();
-    if (!file) { sumber = null; $('editor').hidden = true; return; }
+    if (!file) { sumber = null; $('editor').hidden = true; $('kosong').hidden = false; return; }
     const img = new Image();
     img.onload = () => {
         const skala = Math.min(1, 3000 / Math.max(img.width, img.height));
@@ -87,7 +87,7 @@ function siapkan() {
     const tx = sudut.reduce((a, p) => a + p[0], 0) / 4, ty = sudut.reduce((a, p) => a + p[1], 0) / 4;
     sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.008, y + (ty - y) * 0.008]);
     kanvas.width = w; kanvas.height = h;
-    $('editor').hidden = false;
+    $('editor').hidden = false; $('kosong').hidden = true;
     $('info').textContent = 'Cek 4 titik sudut, geser kalau kurang pas' + (antrean.length ? ` (${antrean.length} foto lagi)` : '');
     gambar();
 }
@@ -326,10 +326,24 @@ function daftar() {
     $('nama').hidden = !halaman.length;
 }
 
-$('unduh').onclick = () => {
+// Nama file aman, lalu unduh dan catat di "File terakhir"
+function bersihkan(n, cadangan) { return n.replace(/[\\/:*?"<>|]/g, '').trim() || cadangan; }
+function unduhBlob(blob, nama) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nama;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function simpanHasil(blob, nama, jumlah) {
+    unduhBlob(blob, nama);
+    simpanRiwayat({ nama, tanggal: Date.now(), jumlah, file: blob });
+}
+// Gabungkan beberapa gambar {data, w, h} menjadi satu PDF A4
+function buatPdf(daftarGambar) {
     const { jsPDF } = window.jspdf;
     let pdf;
-    halaman.forEach((p, i) => {
+    daftarGambar.forEach((p, i) => {
         const arah = p.w > p.h ? 'l' : 'p';
         if (i) pdf.addPage('a4', arah);
         else pdf = new jsPDF({ orientation: arah, unit: 'mm', format: 'a4' });
@@ -337,11 +351,16 @@ $('unduh').onclick = () => {
         const s = Math.min(lebar / p.w, tinggi / p.h);
         pdf.addImage(p.data, 'JPEG', (lebar - p.w*s) / 2, (tinggi - p.h*s) / 2, p.w*s, p.h*s);
     });
-    // Buang karakter yang tidak boleh ada di nama file
-    const nama = $('nama').value.replace(/[\\/:*?"<>|]/g, '').trim();
-    const namaFile = (nama || 'hasil-scan') + '.pdf';
-    pdf.save(namaFile);
-    simpanRiwayat({ nama: namaFile, tanggal: Date.now(), jumlah: halaman.length, file: pdf.output('blob') });
+    return pdf.output('blob');
+}
+
+$('unduh').onclick = async () => {
+    const nama = bersihkan($('nama').value, 'hasil-scan');
+    if ($('format').value === 'pdf') return simpanHasil(buatPdf(halaman), nama + '.pdf', halaman.length);
+    for (let i = 0; i < halaman.length; i++) {
+        const blob = await (await fetch(halaman[i].data)).blob();
+        simpanHasil(blob, nama + (halaman.length > 1 ? '_' + (i + 1) : '') + '.jpg', 1);
+    }
 };
 
 // ===== Riwayat unduhan (disimpan di browser ini saja) =====
@@ -366,7 +385,7 @@ async function simpanRiwayat(data) {
         await transaksi('readwrite', toko => toko.add(data));
         tampilkanRiwayat();
     } catch (e) {
-        alert('PDF sudah diunduh, tetapi tidak bisa disimpan di riwayat (penyimpanan penuh?).');
+        alert('File sudah diunduh, tetapi tidak bisa disimpan di riwayat (penyimpanan penuh?).');
     }
 }
 
@@ -388,16 +407,10 @@ async function tampilkanRiwayat() {
         const detail = document.createElement('small');
         judul.textContent = r.nama;
         detail.textContent = new Date(r.tanggal).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
-            + ' · ' + r.jumlah + ' halaman';
+            + ', ' + r.jumlah + ' halaman';
         ket.append(judul, detail);
 
-        const unduh = tombolRiwayat('⬇', () => {
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(r.file);
-            a.download = r.nama;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        });
+        const unduh = tombolRiwayat('Unduh', () => unduhBlob(r.file, r.nama));
         unduh.title = 'Unduh lagi';
         const hapus = tombolRiwayat('🗑', async () => {
             if (!confirm('Hapus "' + r.nama + '" dari riwayat?')) return;

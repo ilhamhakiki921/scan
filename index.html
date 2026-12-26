@@ -1,43 +1,87 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Scan Dokumen</title>
-    <link rel="stylesheet" href="style.css?v=3">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FMS - Fotocopy Mboten Saget</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <main>
-        <h1>Scan Dokumen</h1>
-        <p class="ket">Tanpa watermark. Foto diproses di HP/laptopmu, tidak diunggah ke server.</p>
+<main>
+<section class="layar" id="splash"><img src="logo.png" alt="FMS"><b>Urusan berkas, beres di HP.</b><button class="utama" data-ke="beranda">Mulai</button></section>
 
-        <label class="tombol">📷 Ambil / pilih foto
-            <input type="file" id="pilih" accept="image/*" multiple hidden>
-        </label>
+<section class="layar" id="beranda" hidden>
+ <div class="kartu"><img src="logo.png" alt="FMS"></div>
+ <div class="hero"><h2>Pindai dokumen</h2><small>Langsung dari kamera</small><button class="utama" data-ke="scan">Mulai scan</button></div>
+ <div class="menu">
+  <button data-ke="pdf" data-tab="split"><b>PDF manajer</b><small>Split, hapus</small></button>
+  <button data-ke="konversi"><b>Konverter</b><small>Gambar dan PDF</small></button>
+  <button data-ke="foto" data-tab="latar"><b>Latar foto</b><small>Hapus dan ganti</small></button>
+  <button data-ke="foto" data-tab="posisi"><b>Ukuran foto</b><small>Atur posisi</small></button>
+ </div>
+ <div id="riwayat" hidden><h2>File terakhir</h2><ul id="daftar-riwayat"></ul></div>
+</section>
 
-        <section id="editor" hidden>
-            <p id="info"></p>
-            <canvas id="kanvas"></canvas>
-            <select id="mode">
-                <option value="warna">Warna bersih (disarankan)</option>
-                <option value="dokumen">Hitam putih (teks saja)</option>
-                <option value="abu">Abu-abu</option>
-                <option value="asli">Warna asli</option>
-            </select>
-            <button id="putar">↻ Putar</button>
-            <button id="tambah" class="utama">✔ Tambah halaman</button>
-        </section>
+<section class="layar" id="scan" hidden>
+ <header><h1>Scan</h1><img src="logo.png" alt=""></header>
+ <div class="panggung" id="kosong">Ambil foto dokumen atau pilih dari galeri</div>
+ <div id="editor" hidden><p id="info"></p><canvas id="kanvas"></canvas>
+  <div class="dua"><button id="putar">Putar</button><button id="tambah" class="utama">Tambah halaman</button></div></div>
+ <div class="dua">
+  <label>Mode warna<select id="mode"><option value="warna">Berwarna</option><option value="dokumen">Hitam putih</option><option value="abu">Abu-abu</option><option value="asli">Warna asli</option></select></label>
+  <label>Simpan sebagai<select id="format"><option value="pdf">PDF</option><option value="jpg">JPG</option></select></label>
+ </div>
+ <div id="halaman" class="grid"></div>
+ <input id="nama" placeholder="Nama file (contoh: Tugas Ilham)" hidden>
+ <button id="unduh" class="utama lebar" hidden>Unduh hasil scan</button>
+ <div class="dua"><label class="tombol">Galeri<input type="file" id="pilih" accept="image/*" multiple hidden></label>
+  <label class="tombol utama">Pindai<input type="file" id="kamera" accept="image/*" capture="environment" hidden></label></div>
+</section>
 
-        <div id="halaman"></div>
-        <input type="text" id="nama" placeholder="Nama file (contoh: Tugas Ilham)" hidden>
-        <button id="unduh" class="utama" hidden>⬇ Unduh PDF</button>
+<section class="layar" id="pdf" hidden>
+ <header><h1>PDF manajer</h1><img src="logo.png" alt=""></header>
+ <div class="tab"><button data-tab="split" class="on">Split PDF</button><button data-tab="hapus">Hapus halaman</button></div>
+ <label class="tombol lebar">Pilih file PDF<input type="file" id="filePdf" accept="application/pdf" hidden></label>
+ <div id="thumb" class="grid"></div>
+ <div id="opsiSplit">
+  <label>Cara memisah<select id="cara"><option value="rentang">Rentang halaman</option><option value="pilih">Halaman yang dipilih</option><option value="semua">Setiap halaman (ZIP)</option></select></label>
+  <div class="dua" id="rentang"><label>Dari halaman<select id="dari"></select></label><label>Sampai<select id="sampai"></select></label></div>
+  <button id="pisah" class="utama lebar">Pisahkan PDF</button>
+ </div>
+ <div id="opsiHapus" hidden><p id="ringkas"></p><button id="batal" class="lebar">Batalkan pilihan</button><button id="buang" class="bahaya lebar">Hapus halaman</button></div>
+</section>
 
-        <section id="riwayat" hidden>
-            <h2>Riwayat unduhan</h2>
-            <ul id="daftar-riwayat"></ul>
-        </section>
-    </main>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="script.js?v=5"></script>
+<section class="layar" id="konversi" hidden>
+ <header><h1>Konverter</h1><img src="logo.png" alt=""></header>
+ <div class="dua"><label>Dari<select id="asal"><option>JPG</option><option>JPEG</option><option>PNG</option><option>PDF</option></select></label><label>Menjadi<select id="tujuan"></select></label></div>
+ <div class="taruh"><b>Tambahkan file</b><small>JPG, JPEG, PNG, atau PDF</small><label class="tombol utama">Pilih file<input type="file" id="fileKonv" multiple hidden></label></div>
+ <ul id="antreKonv"></ul>
+ <button id="konversikan" class="utama lebar">Konversi file</button>
+</section>
+
+<section class="layar" id="foto" hidden>
+ <header><h1>Pengolahan foto</h1><img src="logo.png" alt=""></header>
+ <div class="tab"><button data-tab="latar" class="on">Latar belakang</button><button data-tab="posisi">Ukuran dan posisi</button></div>
+ <label class="tombol lebar">Pilih foto<input type="file" id="fileFoto" accept="image/*" hidden></label>
+ <div class="panggung"><div class="bingkai"><canvas id="pratinjau" width="354" height="472"></canvas><i id="garis" hidden></i></div></div>
+ <div id="opsiLatar"><button id="hapusLatar" class="utama lebar">Hapus latar dengan AI</button>
+  <div class="warna"><button style="--w:#d3322c" data-w="#d3322c">Merah</button><button style="--w:#0a6cf1" data-w="#0a6cf1">Biru</button><button style="--w:#fff" data-w="#ffffff">Putih</button><label style="--w:#f2b10e">Bebas<input type="color" id="bebas" value="#f2b10e"></label></div></div>
+ <div id="opsiPosisi" hidden>
+  <div class="tiga"><label>Ukuran<select id="ukuran"><option value="2,3">2×3 cm</option><option value="3,4" selected>3×4 cm</option><option value="4,6">4×6 cm</option><option value="">Bebas</option></select></label><label>L (cm)<input type="number" id="lcm" value="3" min="1" max="30" step="0.1"></label><label>T (cm)<input type="number" id="tcm" value="4" min="1" max="30" step="0.1"></label></div>
+  <label class="geser">Perbesar<input type="range" id="zoom" min="0.5" max="3" step="0.01" value="1"></label>
+  <label class="geser">Geser X<input type="range" id="gx" min="-1" max="1" step="0.01" value="0"></label>
+  <label class="geser">Geser Y<input type="range" id="gy" min="-1" max="1" step="0.01" value="0"></label>
+ </div>
+ <button id="unduhFoto" class="utama lebar">Unduh foto</button>
+</section>
+</main>
+<nav hidden><button data-ke="beranda"><span>⌂</span>Beranda</button><button data-ke="scan"><span>⛶</span>Scan</button><button data-ke="pdf"><span>▤</span>PDF</button><button data-ke="konversi"><span>⇄</span>Konversi</button><button data-ke="foto"><span>▣</span>Foto</button></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="script.js"></script>
+<script src="fitur.js"></script>
 </body>
 </html>
