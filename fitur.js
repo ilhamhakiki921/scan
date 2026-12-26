@@ -49,7 +49,7 @@ $('filePdf').onchange = async e => {
     if (!f) return;
     try {
         const isi = await f.arrayBuffer();
-        const dok = await pdfjsLib.getDocument({ data: isi.slice(0) }).promise;
+        const dok = await pdfjsLib.getDocument({ data: isi.slice(0), isEvalSupported: false }).promise;
         bytesPdf = isi; jumlahHal = dok.numPages; namaPdf = f.name.replace(/\.pdf$/i, '');
         terpilih.clear();
         $('thumb').innerHTML = '';
@@ -155,7 +155,7 @@ $('konversikan').onclick = () => {
         for (const f of antreKonv) {
             const dasar = f.name.replace(/\.[^.]+$/, '');
             if ($('asal').value === 'PDF') {
-                const dok = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+                const dok = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise;
                 for (let n = 1; n <= dok.numPages; n++)
                     hasil.push([`${dasar}_hal${n}.${ext}`, await keBlob(await renderHalaman(dok, n, 2), tipe)]);
             } else {
@@ -176,9 +176,10 @@ $('konversikan').onclick = () => {
 const pratinjau = $('pratinjau'), px = pratinjau.getContext('2d');
 let foto = null, tanpaLatar = false, warnaLatar = '#d3322c', segmenter = null;
 
-function gambarFoto(k = 1) {
+function gambarFoto(k) {
     // Ukuran keluaran 300 dpi
     const L = Math.min(30, Math.max(1, +$('lcm').value || 3)), T = Math.min(30, Math.max(1, +$('tcm').value || 4));
+    k = k || Math.min(2, 3000 / (Math.max(L, T) / 2.54 * 300));   // 2x supaya tajam di layar
     pratinjau.width = Math.round(L / 2.54 * 300 * k); pratinjau.height = Math.round(T / 2.54 * 300 * k);
     const W = pratinjau.width, H = pratinjau.height;
     px.fillStyle = tanpaLatar ? warnaLatar : '#fff';
@@ -200,17 +201,19 @@ $('fileFoto').onchange = async e => {
         foto.width = c.width * s; foto.height = c.height * s;
         foto.getContext('2d').drawImage(c, 0, 0, foto.width, foto.height);
         tanpaLatar = false;
+        kepala = null;
         pilihKuas(null); $('kuas').hidden = true;
         $('zoom').value = 1; $('gx').value = $('gy').value = 0;
         gambarFoto();
     } catch (err) { alert('Foto tidak bisa dibuka.'); }
 };
 ['zoom', 'gx', 'gy', 'lcm', 'tcm'].forEach(id => $(id).oninput = () => {
-    if (id === 'lcm' || id === 'tcm') $('ukuran').value = '';
+    if (id === 'lcm' || id === 'tcm') { $('ukuran').value = ''; rapikan(); }
     gambarFoto();
 });
 $('ukuran').onchange = e => {
     if (e.target.value) [$('lcm').value, $('tcm').value] = e.target.value.split(',');
+    rapikan();
     gambarFoto();
 };
 function gantiWarna(w) {
@@ -286,6 +289,70 @@ function bersihkanTepi(d, m, W, H) {
     }
 }
 
+// ===== Potong otomatis seperti pas foto =====
+let kepala = null;
+
+// Sisakan hanya bagian terbesar (orangnya)
+function gumpalanTerbesar(m, W, H) {
+    const label = new Int32Array(W * H), tumpuk = new Int32Array(W * H);
+    let nomor = 0, juara = 0, luas = 0;
+    for (let awal = 0; awal < W*H; awal++) {
+        if (label[awal] || m[awal] <= 128) continue;
+        let atas = 0, n = 0;
+        label[awal] = ++nomor;
+        tumpuk[atas++] = awal;
+        while (atas) {
+            const p = tumpuk[--atas], x = p % W;
+            n++;
+            for (const q of [x ? p-1 : -1, x < W-1 ? p+1 : -1, p-W, p+W]) {
+                if (q >= 0 && q < W*H && !label[q] && m[q] > 128) { label[q] = nomor; tumpuk[atas++] = q; }
+            }
+        }
+        if (n > luas) { luas = n; juara = nomor; }
+    }
+    return m.map((v, i) => label[i] === juara ? v : 0);
+}
+
+// Cari posisi dan lebar kepala dari hasil AI (m = transparansi 0-255)
+function cariKepala(asli, W, H) {
+    const m = gumpalanTerbesar(asli, W, H);   // buang bercak sisa latar
+    let atas = -1, lebar = 0, tengah = W / 2;
+    for (let y = 0; y < H; y++) {
+        // Potongan orang terpanjang di baris ini
+        let panjang = 0, akhir = 0, n = 0;
+        for (let x = 0; x < W; x++) {
+            n = m[y*W + x] > 128 ? n + 1 : 0;
+            if (n > panjang) { panjang = n; akhir = x; }
+        }
+        if (atas < 0) {
+            if (panjang < W * 0.02) continue;
+            atas = y;
+        }
+        // Menyempit setelah bagian terlebar berarti sudah sampai dagu/leher
+        const cukup = lebar > W * 0.08;       // abaikan jambul tipis di puncak rambut
+        if (cukup && y - atas > lebar * 0.8 && panjang < lebar * 0.85)
+            return { atas, lebar, tengah };
+        // Terlalu panjang tanpa leher (misalnya berhijab): jangan dipaksakan
+        if (cukup && y - atas > lebar * 2) return null;
+        if (panjang > lebar) { lebar = panjang; tengah = akhir - panjang / 2; }
+    }
+    return null;   // leher tidak ditemukan, biarkan apa adanya
+}
+
+function rapikan() {
+    if (!kepala || !foto) return;
+    const L = +$('lcm').value || 3, T = +$('tcm').value || 4;
+    const W = L / 2.54 * 300, H = T / 2.54 * 300;
+    // Rambut sampai dagu mengisi 60% tinggi foto, jarak atas 10%
+    const tinggi = Math.max(kepala.lebar * 1.4 / 0.6, kepala.lebar * 1.6 * T / L);
+    const s = H / tinggi;
+    $('zoom').value = s / Math.max(W / foto.width, H / foto.height);
+    const skala = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
+    $('gx').value = (foto.width / 2 - kepala.tengah) * skala * 2 / W;
+    const y0 = kepala.atas - tinggi * 0.1;
+    $('gy').value = (-y0 * skala - (H - foto.height * skala) / 2) * 2 / H;
+}
+
 // AI MODNet + RMBG-1.4 berjalan di perangkat; foto tidak diunggah
 $('hapusLatar').onclick = () => {
     if (!foto) return alert('Pilih foto dulu.');
@@ -321,15 +388,20 @@ $('hapusLatar').onclick = () => {
         x.putImageData(asli, 0, 0);
         tanpaLatar = true;
         $('kuas').hidden = false;
+        kepala = cariKepala(mask, W, H);
+        rapikan();
         gambarFoto();
+        if (!kepala) alert('Latar sudah dihapus, tetapi kepala tidak terdeteksi. Atur di tab "Ukuran dan posisi".');
     });
 };
 $('unduhFoto').onclick = async () => {
     if (!foto) return alert('Pilih foto dulu.');
-    // Unduh setajam foto asli: perbesar kanvas sampai 1 piksel foto = 1 piksel hasil (maks. 3000)
-    const W = pratinjau.width, H = pratinjau.height;
-    const s = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
-    gambarFoto(Math.max(1, Math.min(1 / s, 3000 / Math.max(W, H))));
+    // Minimal 2x ukuran 300 dpi, atau setajam foto asli (maks. 3000 piksel)
+    const L = Math.min(30, Math.max(1, +$('lcm').value || 3)), T = Math.min(30, Math.max(1, +$('tcm').value || 4));
+    const W = L / 2.54 * 300, H = T / 2.54 * 300;
+    const skala = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
+    gambarFoto(Math.min(Math.max(2, 1 / skala), 3000 / Math.max(W, H)));
+    px.putImageData(tajamkan(px.getImageData(0, 0, pratinjau.width, pratinjau.height)), 0, 0);
     const hasil = keBlob(pratinjau, 'image/png');
     gambarFoto();
     simpanHasil(await hasil, 'foto_formal.png', 1);
@@ -361,9 +433,55 @@ function gosok(e) {
     c.restore();
     gambarFoto();
 }
+// ===== Geser dan perbesar langsung di gambar (tab Ukuran dan posisi) =====
+const jari = new Map();   // jari atau mouse yang sedang menekan gambar
+const bisaGeser = () => foto && !$('opsiPosisi').hidden;
+
+function titik(e) {
+    const r = pratinjau.getBoundingClientRect();
+    return [(e.clientX - r.left) * pratinjau.width / r.width, (e.clientY - r.top) * pratinjau.height / r.height];
+}
+
+// Titik "lama" pada foto dipindah ke "baru", sambil diperbesar sebesar "faktor"
+function ubahPosisi(faktor, lama, baru) {
+    const W = pratinjau.width, H = pratinjau.height;
+    const dasar = Math.max(W / foto.width, H / foto.height);
+    const s = dasar * $('zoom').value;
+    const kiri = (W - foto.width * s) / 2 + $('gx').value * W / 2;
+    const atas = (H - foto.height * s) / 2 + $('gy').value * H / 2;
+    $('zoom').value = $('zoom').value * faktor;      // otomatis dibatasi oleh slider
+    const s2 = dasar * $('zoom').value;
+    $('gx').value = (baru[0] - (lama[0] - kiri) * s2 / s - (W - foto.width * s2) / 2) * 2 / W;
+    $('gy').value = (baru[1] - (lama[1] - atas) * s2 / s - (H - foto.height * s2) / 2) * 2 / H;
+    gambarFoto();
+}
+
+// Titik tengah dan jarak antar jari
+function ukurJari() {
+    const [a, b = a] = [...jari.values()];
+    return { tengah: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], jarak: Math.hypot(a[0] - b[0], a[1] - b[1]) };
+}
+
 pratinjau.onpointerdown = e => {
-    if (!modeKuas) return;
-    menggosok = true; pratinjau.setPointerCapture(e.pointerId); gosok(e);
+    if (bisaGeser()) {
+        if (jari.size < 2) { jari.set(e.pointerId, titik(e)); pratinjau.setPointerCapture(e.pointerId); }
+    } else if (modeKuas) {
+        menggosok = true; pratinjau.setPointerCapture(e.pointerId); gosok(e);
+    }
 };
-pratinjau.onpointermove = gosok;
-pratinjau.onpointerup = pratinjau.onpointercancel = () => menggosok = false;
+pratinjau.onpointermove = e => {
+    if (!jari.has(e.pointerId)) return gosok(e);
+    const awal = ukurJari();
+    jari.set(e.pointerId, titik(e));
+    const kini = ukurJari();
+    ubahPosisi(awal.jarak && kini.jarak ? kini.jarak / awal.jarak : 1, awal.tengah, kini.tengah);
+};
+pratinjau.onpointerup = pratinjau.onpointercancel = e => { jari.delete(e.pointerId); menggosok = false; };
+
+// Roda mouse di laptop untuk perbesar/perkecil
+pratinjau.addEventListener('wheel', e => {
+    if (!bisaGeser()) return;
+    e.preventDefault();
+    const p = titik(e);
+    ubahPosisi(e.deltaY < 0 ? 1.08 : 1 / 1.08, p, p);
+}, { passive: false });

@@ -69,3 +69,7 @@ label:focus-within,select:focus,input:focus{outline:none}
 
 /* Kotak tambah halaman */
 .tambah-hal{display:flex;align-items:center;justify-content:center;min-height:140px;border:2px dashed var(--biru);background:var(--muda);color:var(--biru);font-size:40px!important;border-radius:8px}
+
+/* Geser foto langsung di pratinjau */
+#garis{pointer-events:none}
+#foto:has(#opsiPosisi:not([hidden])) #pratinjau{touch-action:none;cursor:grab}

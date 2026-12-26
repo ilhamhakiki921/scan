@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FMS - Fotocopy Mboten Saget</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <main>
@@ -71,10 +71,11 @@
    <div class="dua"><button data-kuas="pulih">Kembalikan</button><button data-kuas="hapus">Hapus</button></div>
    <label class="geser">Ukuran<input type="range" id="ukuranKuas" min="0.01" max="0.12" step="0.005" value="0.04"></label></div></div>
  <div id="opsiPosisi" hidden>
+  <p>Geser foto dengan jari atau mouse. Cubit dua jari atau putar roda mouse untuk memperbesar.</p>
   <div class="tiga"><label>Ukuran<select id="ukuran"><option value="2,3">2×3 cm</option><option value="3,4" selected>3×4 cm</option><option value="4,6">4×6 cm</option><option value="">Bebas</option></select></label><label>L (cm)<input type="number" id="lcm" value="3" min="1" max="30" step="0.1"></label><label>T (cm)<input type="number" id="tcm" value="4" min="1" max="30" step="0.1"></label></div>
-  <label class="geser">Perbesar<input type="range" id="zoom" min="0.5" max="3" step="0.01" value="1"></label>
-  <label class="geser">Geser X<input type="range" id="gx" min="-1" max="1" step="0.01" value="0"></label>
-  <label class="geser">Geser Y<input type="range" id="gy" min="-1" max="1" step="0.01" value="0"></label>
+  <label class="geser">Perbesar<input type="range" id="zoom" min="0.5" max="10" step="any" value="1"></label>
+  <label class="geser">Geser X<input type="range" id="gx" min="-6" max="6" step="any" value="0"></label>
+  <label class="geser">Geser Y<input type="range" id="gy" min="-6" max="6" step="any" value="0"></label>
  </div>
  <button id="unduhFoto" class="utama lebar">Unduh foto</button>
 </section>
@@ -85,6 +86,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="script.js?v=4"></script>
-<script src="fitur.js?v=7"></script>
+<script src="fitur.js?v=12"></script>
 </body>
 </html>
