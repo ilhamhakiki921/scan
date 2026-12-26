@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scan Dokumen</title>
+    <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+    <main>
+        <h1>Scan Dokumen</h1>
+        <p class="ket">Tanpa watermark. Foto diproses di HP/laptopmu, tidak diunggah ke server.</p>
+
+        <label class="tombol">📷 Ambil / pilih foto
+            <input type="file" id="pilih" accept="image/*" multiple hidden>
+        </label>
+
+        <section id="editor" hidden>
+            <p id="info"></p>
+            <canvas id="kanvas"></canvas>
+            <select id="mode">
+                <option value="warna">Warna bersih (disarankan)</option>
+                <option value="dokumen">Hitam putih (teks saja)</option>
+                <option value="abu">Abu-abu</option>
+                <option value="asli">Warna asli</option>
+            </select>
+            <button id="putar">↻ Putar</button>
+            <button id="tambah" class="utama">✔ Tambah halaman</button>
+        </section>
+
+        <div id="halaman"></div>
+        <input type="text" id="nama" placeholder="Nama file (contoh: Tugas Ilham)" hidden>
+        <button id="unduh" class="utama" hidden>⬇ Unduh PDF</button>
+
+        <section id="riwayat" hidden>
+            <h2>Riwayat unduhan</h2>
+            <ul id="daftar-riwayat"></ul>
+        </section>
+    </main>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="script.js?v=5"></script>
+</body>
+</html>
