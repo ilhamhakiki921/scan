@@ -1,6 +1,6 @@
 {
-  "name": "Scan",
-  "short_name": "Scan",
+  "name": "Fotocopy Mboten Saget",
+  "short_name": "FMS",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
