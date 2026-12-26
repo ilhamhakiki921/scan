@@ -176,14 +176,15 @@ $('konversikan').onclick = () => {
 const pratinjau = $('pratinjau'), px = pratinjau.getContext('2d');
 let foto = null, tanpaLatar = false, warnaLatar = '#d3322c', segmenter = null;
 
-function gambarFoto() {
+function gambarFoto(k = 1) {
     // Ukuran keluaran 300 dpi
     const L = Math.min(30, Math.max(1, +$('lcm').value || 3)), T = Math.min(30, Math.max(1, +$('tcm').value || 4));
-    pratinjau.width = Math.round(L / 2.54 * 300); pratinjau.height = Math.round(T / 2.54 * 300);
+    pratinjau.width = Math.round(L / 2.54 * 300 * k); pratinjau.height = Math.round(T / 2.54 * 300 * k);
     const W = pratinjau.width, H = pratinjau.height;
     px.fillStyle = tanpaLatar ? warnaLatar : '#fff';
     px.fillRect(0, 0, W, H);
     if (!foto) return;
+    px.imageSmoothingQuality = 'high';
     const s = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
     const w = foto.width * s, h = foto.height * s;
     px.drawImage(foto, (W - w) / 2 + $('gx').value * W / 2, (H - h) / 2 + $('gy').value * H / 2, w, h);
@@ -194,11 +195,12 @@ $('fileFoto').onchange = async e => {
     if (!f) return;
     try {
         const c = await gambarKeCanvas(f);
-        const s = Math.min(1, 2000 / Math.max(c.width, c.height));
+        const s = Math.min(1, 2500 / Math.max(c.width, c.height));
         foto = document.createElement('canvas');
         foto.width = c.width * s; foto.height = c.height * s;
         foto.getContext('2d').drawImage(c, 0, 0, foto.width, foto.height);
         tanpaLatar = false;
+        pilihKuas(null); $('kuas').hidden = true;
         $('zoom').value = 1; $('gx').value = $('gy').value = 0;
         gambarFoto();
     } catch (err) { alert('Foto tidak bisa dibuka.'); }
@@ -218,39 +220,150 @@ function gantiWarna(w) {
 semua('[data-w]').forEach(b => b.onclick = () => gantiWarna(b.dataset.w));
 $('bebas').onchange = e => gantiWarna(e.target.value);
 
-// AI MediaPipe berjalan di perangkat; foto tidak diunggah
+// Buang sisa warna latar lama di tepi (rambut, telinga, baju)
+// d = piksel RGBA foto asli, m = transparansi dari AI (0-255)
+function bersihkanTepi(d, m, W, H) {
+    const R = Math.max(4, Math.round(Math.max(W, H) / 150));
+    const N = W * H;
+    // Warna latar lama = rata-rata area yang dibuang
+    const lama = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < N; i++) if (m[i] < 10) { for (let k = 0; k < 3; k++) lama[k] += d[i*4+k]; n++; }
+    if (!n) { for (let i = 0; i < N; i++) d[i*4+3] = m[i]; return; }
+    for (let k = 0; k < 3; k++) lama[k] /= n;
+
+    // Jarak tiap piksel ke area transparan
+    const jarak = new Int32Array(N).fill(1e6);
+    for (let i = 0; i < N; i++) if (m[i] < 20) jarak[i] = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y*W + x;
+        if (x) jarak[i] = Math.min(jarak[i], jarak[i-1] + 1);
+        if (y) jarak[i] = Math.min(jarak[i], jarak[i-W] + 1);
+    }
+    for (let y = H-1; y >= 0; y--) for (let x = W-1; x >= 0; x--) {
+        const i = y*W + x;
+        if (x < W-1) jarak[i] = Math.min(jarak[i], jarak[i+1] + 1);
+        if (y < H-1) jarak[i] = Math.min(jarak[i], jarak[i+W] + 1);
+    }
+
+    // Sebarkan warna bagian dalam (yang bersih) ke arah tepi
+    const inti = new Float32Array(N * 3), tahu = new Uint8Array(N);
+    let tepi = [];
+    for (let i = 0; i < N; i++) {
+        if (m[i] > 240 && jarak[i] > R) { tahu[i] = 1; for (let k = 0; k < 3; k++) inti[i*3+k] = d[i*4+k]; }
+        else if (jarak[i] > 0 && jarak[i] <= R) tepi.push(i);
+    }
+    for (let putaran = 0; putaran < R*2 && tepi.length; putaran++) {
+        const baru = [], sisa = [];
+        for (const i of tepi) {
+            let j = 0, r = 0, g = 0, b = 0;
+            for (const q of [i % W ? i-1 : -1, i % W < W-1 ? i+1 : -1, i-W, i+W]) {
+                if (q >= 0 && q < N && tahu[q]) { j++; r += inti[q*3]; g += inti[q*3+1]; b += inti[q*3+2]; }
+            }
+            if (j) baru.push([i, r/j, g/j, b/j]); else sisa.push(i);
+        }
+        for (const [i, r, g, b] of baru) { inti[i*3] = r; inti[i*3+1] = g; inti[i*3+2] = b; tahu[i] = 1; }
+        tepi = sisa;
+    }
+
+    for (let i = 0; i < N; i++) {
+        const p = i * 4;
+        if (tahu[i] && jarak[i] <= R) {
+            // Seberapa besar piksel ini tercampur warna latar lama?
+            let atas = 0, bawah = 0;
+            for (let k = 0; k < 3; k++) {
+                const arah = lama[k] - inti[i*3+k];
+                atas += (d[p+k] - inti[i*3+k]) * arah; bawah += arah * arah;
+            }
+            const campur = bawah > 400 ? Math.max(0, Math.min(1, atas / bawah)) : 0;
+            for (let k = 0; k < 3; k++) {
+                d[p+k] = m[i] < 240 ? inti[i*3+k] : d[p+k] - campur * (lama[k] - inti[i*3+k]);
+            }
+        }
+        // Rapatkan tepi supaya garis warna tipis ikut hilang
+        const a = Math.max(0, Math.min(1, (m[i]/255 - 0.08) / 0.72));
+        d[p+3] = jarak[i] <= 1 ? a * 128 : a * 255;
+    }
+}
+
+// AI MODNet + RMBG-1.4 berjalan di perangkat; foto tidak diunggah
 $('hapusLatar').onclick = () => {
     if (!foto) return alert('Pilih foto dulu.');
     if (tanpaLatar) return alert('Latar sudah dihapus.');
     proses($('hapusLatar'), 'Memproses AI...', async () => {
         if (!segmenter) {
-            const versi = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-            const { FilesetResolver, ImageSegmenter } = await import(versi + '/vision_bundle.mjs');
-            segmenter = await ImageSegmenter.createFromOptions(await FilesetResolver.forVisionTasks(versi + '/wasm'), {
-                baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite' },
-                runningMode: 'IMAGE', outputConfidenceMasks: true
-            });
+            const { pipeline } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5');
+            segmenter = await Promise.all([
+                pipeline('background-removal', 'Xenova/modnet', { dtype: 'fp32' }),
+                pipeline('background-removal', 'briaai/RMBG-1.4', { dtype: 'q8' })   // hanya untuk non-komersial
+            ]);
         }
-        const sumberFoto = foto;
-        const hasil = segmenter.segment(sumberFoto);
-        const mask = hasil.confidenceMasks[hasil.confidenceMasks.length - 1];
-        const nilai = mask.getAsFloat32Array();
-        const m = document.createElement('canvas');
-        m.width = mask.width; m.height = mask.height;
-        const data = new ImageData(m.width, m.height);
-        nilai.forEach((v, i) => data.data[i * 4 + 3] = Math.max(0, Math.min(1, (v - 0.3) / 0.4)) * 255);
-        m.getContext('2d').putImageData(data, 0, 0);
+        const sumberFoto = foto, gambar = sumberFoto.toDataURL('image/png');
+        const W = sumberFoto.width, H = sumberFoto.height;
+        const mask = new Uint8Array(W * H);
+        // Gabungkan dua model: ambil nilai tertinggi supaya bagian tubuh/baju tidak hilang
+        for (const model of segmenter) {
+            const keluaran = await model(gambar);
+            const t = document.createElement('canvas');
+            t.width = W; t.height = H;
+            const tx = t.getContext('2d');
+            tx.drawImage((Array.isArray(keluaran) ? keluaran[0] : keluaran).toCanvas(), 0, 0, W, H);
+            const d = tx.getImageData(0, 0, W, H).data;
+            for (let i = 0; i < W*H; i++) mask[i] = Math.max(mask[i], d[i*4+3]);
+        }
+        if (sumberFoto !== foto) return;                 // foto sudah diganti saat diproses
         const x = sumberFoto.getContext('2d');
-        x.globalCompositeOperation = 'destination-in';
-        x.drawImage(m, 0, 0, sumberFoto.width, sumberFoto.height);
-        x.globalCompositeOperation = 'source-over';
-        hasil.close();
+        const asli = x.getImageData(0, 0, W, H);
+        cadangan = document.createElement('canvas');
+        cadangan.width = W; cadangan.height = H;
+        cadangan.getContext('2d').drawImage(sumberFoto, 0, 0);
+        bersihkanTepi(asli.data, mask, W, H);
+        x.putImageData(asli, 0, 0);
         tanpaLatar = true;
+        $('kuas').hidden = false;
         gambarFoto();
     });
 };
 $('unduhFoto').onclick = async () => {
     if (!foto) return alert('Pilih foto dulu.');
-    simpanHasil(await keBlob(pratinjau, 'image/png'), 'foto_formal.png', 1);
+    // Unduh setajam foto asli: perbesar kanvas sampai 1 piksel foto = 1 piksel hasil (maks. 3000)
+    const W = pratinjau.width, H = pratinjau.height;
+    const s = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
+    gambarFoto(Math.max(1, Math.min(1 / s, 3000 / Math.max(W, H))));
+    const hasil = keBlob(pratinjau, 'image/png');
+    gambarFoto();
+    simpanHasil(await hasil, 'foto_formal.png', 1);
 };
 gambarFoto();
+
+// ===== Kuas perbaikan: kembalikan atau hapus bagian foto =====
+let cadangan = null, modeKuas = null, menggosok = false;
+function pilihKuas(mode) {
+    modeKuas = mode;
+    semua('[data-kuas]').forEach(b => b.classList.toggle('utama', b.dataset.kuas === mode));
+    pratinjau.style.touchAction = mode ? 'none' : '';
+}
+semua('[data-kuas]').forEach(b => b.onclick = () => pilihKuas(modeKuas === b.dataset.kuas ? null : b.dataset.kuas));
+function gosok(e) {
+    if (!menggosok || !foto || !tanpaLatar) return;
+    const r = pratinjau.getBoundingClientRect(), W = pratinjau.width, H = pratinjau.height;
+    // Ubah posisi sentuhan ke koordinat foto (kebalikan dari gambarFoto)
+    const s = Math.max(W / foto.width, H / foto.height) * $('zoom').value;
+    const kiri = (W - foto.width * s) / 2 + $('gx').value * W / 2;
+    const atas = (H - foto.height * s) / 2 + $('gy').value * H / 2;
+    const x = ((e.clientX - r.left) * W / r.width - kiri) / s;
+    const y = ((e.clientY - r.top) * H / r.height - atas) / s;
+    const c = foto.getContext('2d');
+    c.save();
+    c.beginPath(); c.arc(x, y, $('ukuranKuas').value * W / s, 0, Math.PI * 2); c.clip();
+    c.clearRect(0, 0, foto.width, foto.height);
+    if (modeKuas === 'pulih') c.drawImage(cadangan, 0, 0);
+    c.restore();
+    gambarFoto();
+}
+pratinjau.onpointerdown = e => {
+    if (!modeKuas) return;
+    menggosok = true; pratinjau.setPointerCapture(e.pointerId); gosok(e);
+};
+pratinjau.onpointermove = gosok;
+pratinjau.onpointerup = pratinjau.onpointercancel = () => menggosok = false;

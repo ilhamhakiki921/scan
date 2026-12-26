@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FMS - Fotocopy Mboten Saget</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <main>
-<section class="layar" id="splash"><img src="logo.png" alt="FMS"><b>Urusan berkas, beres di HP.</b><button class="utama" data-ke="beranda">Mulai</button></section>
+<section class="layar" id="splash"><img src="logo.png" alt="FMS"><b>Nek pean nganggo aplikasi liyo jelas ono watermark e cak</b><button class="utama" data-ke="beranda">Mulai</button></section>
 
 <section class="layar" id="beranda" hidden>
  <div class="kartu"><img src="logo.png" alt="FMS"></div>
@@ -66,7 +66,10 @@
  <label class="tombol lebar">Pilih foto<input type="file" id="fileFoto" accept="image/*" hidden></label>
  <div class="panggung"><div class="bingkai"><canvas id="pratinjau" width="354" height="472"></canvas><i id="garis" hidden></i></div></div>
  <div id="opsiLatar"><button id="hapusLatar" class="utama lebar">Hapus latar dengan AI</button>
-  <div class="warna"><button style="--w:#d3322c" data-w="#d3322c">Merah</button><button style="--w:#0a6cf1" data-w="#0a6cf1">Biru</button><button style="--w:#fff" data-w="#ffffff">Putih</button><label style="--w:#f2b10e">Bebas<input type="color" id="bebas" value="#f2b10e"></label></div></div>
+  <div class="warna"><button style="--w:#d3322c" data-w="#d3322c">Merah</button><button style="--w:#0a6cf1" data-w="#0a6cf1">Biru</button><button style="--w:#fff" data-w="#ffffff">Putih</button><label style="--w:#f2b10e">Bebas<input type="color" id="bebas" value="#f2b10e"></label></div>
+  <div id="kuas" hidden><p>Ada bagian yang hilang atau tersisa? Pilih kuas, lalu gosok di foto.</p>
+   <div class="dua"><button data-kuas="pulih">Kembalikan</button><button data-kuas="hapus">Hapus</button></div>
+   <label class="geser">Ukuran<input type="range" id="ukuranKuas" min="0.01" max="0.12" step="0.005" value="0.04"></label></div></div>
  <div id="opsiPosisi" hidden>
   <div class="tiga"><label>Ukuran<select id="ukuran"><option value="2,3">2×3 cm</option><option value="3,4" selected>3×4 cm</option><option value="4,6">4×6 cm</option><option value="">Bebas</option></select></label><label>L (cm)<input type="number" id="lcm" value="3" min="1" max="30" step="0.1"></label><label>T (cm)<input type="number" id="tcm" value="4" min="1" max="30" step="0.1"></label></div>
   <label class="geser">Perbesar<input type="range" id="zoom" min="0.5" max="3" step="0.01" value="1"></label>
@@ -81,7 +84,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="script.js?v=2"></script>
-<script src="fitur.js"></script>
+<script src="script.js?v=4"></script>
+<script src="fitur.js?v=7"></script>
 </body>
 </html>

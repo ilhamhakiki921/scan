@@ -140,6 +140,25 @@ async function deteksiAI() {
     return titik;
 }
 
+// Dokumen digital (ekspor Word, tangkapan layar): keempat tepinya putih polos
+function dokumenPenuh() {
+    const N = 200, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const x = c.getContext('2d');
+    x.drawImage(sumber, 0, 0, N, N);
+    const d = x.getImageData(0, 0, N, N).data;
+    let putih = 0, total = 0;
+    for (let y = 0; y < N; y++) {
+        for (let i = 0; i < N; i++) {
+            if (y > 2 && y < N-3 && i > 2 && i < N-3) continue;   // hanya bingkai luar
+            const p = (y*N + i) * 4;
+            total++;
+            if (Math.min(d[p], d[p+1], d[p+2]) > 240) putih++;
+        }
+    }
+    return putih / total > 0.95;
+}
+
 // Tampilkan foto dengan 4 titik sudut
 async function siapkan() {
     const w = sumber.width, h = sumber.height, m = 0.06;
@@ -151,14 +170,17 @@ async function siapkan() {
     $('info').textContent = 'Mencari sudut kertas...';
 
     let hasil = null, pakaiAI = false;
-    try { hasil = await deteksiAI(); pakaiAI = !!hasil; }
-    catch (e) { console.error(e); }
-    sudut = hasil || deteksiSudut() || [[w*m, h*m], [w*(1-m), h*m], [w*(1-m), h*(1-m)], [w*m, h*(1-m)]];
+    const penuh = dokumenPenuh();
+    if (!penuh) {
+        try { hasil = await deteksiAI(); pakaiAI = !!hasil; }
+        catch (e) { console.error(e); }
+    }
+    sudut = penuh ? [[0, 0], [w, 0], [w, h], [0, h]] : hasil || deteksiSudut() || [[w*m, h*m], [w*(1-m), h*m], [w*(1-m), h*(1-m)], [w*m, h*(1-m)]];
     // Geser sudut sedikit ke dalam supaya tepi meja/lantai tidak ikut
     const tx = sudut.reduce((a, p) => a + p[0], 0) / 4, ty = sudut.reduce((a, p) => a + p[1], 0) / 4;
-    sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.008, y + (ty - y) * 0.008]);
+    if (!penuh) sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.008, y + (ty - y) * 0.008]);
     $('tambah').disabled = $('putar').disabled = false;
-    $('info').textContent = (pakaiAI ? 'Sudut dicari AI' : 'Sudut dicari cara biasa') + ', geser kalau kurang pas'
+    $('info').textContent = (penuh ? 'Dokumen sudah penuh, tidak dipotong' : (pakaiAI ? 'Sudut dicari AI' : 'Sudut dicari cara biasa') + ', geser kalau kurang pas')
         + (antrean.length ? ` (${antrean.length} foto lagi)` : '');
     gambar();
 }
@@ -394,6 +416,15 @@ function daftar() {
         div.append(img, hapus);
         $('halaman').append(div);
     });
+    // Kotak "+" untuk menambah halaman berikutnya (kamera atau galeri)
+    if (halaman.length) {
+        const plus = document.createElement('button');
+        plus.className = 'tambah-hal';
+        plus.textContent = '+';
+        plus.setAttribute('aria-label', 'Tambah halaman');
+        plus.onclick = () => $('pilih').click();
+        $('halaman').append(plus);
+    }
     $('unduh').hidden = !halaman.length;
     $('nama').hidden = !halaman.length;
 }
