@@ -79,16 +79,87 @@ function deteksiSudut() {
     return luas > w * h * 0.15 ? hasil : null;
 }
 
+// Cari sudut dengan AI (DocAligner, Apache 2.0). Foto tetap diproses di perangkat.
+const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+const MODEL = 'https://huggingface.co/pauldubois98/musicocr-models/resolve/main/docaligner-lcnet100.onnx';
+let modelSudut = null;
+
+function muatModel() {
+    return modelSudut ||= (async () => {
+        if (!window.ort) await new Promise((ok, gagal) => {
+            const s = document.createElement('script');
+            s.src = ORT + 'ort.min.js'; s.onload = ok; s.onerror = gagal;
+            document.head.append(s);
+        });
+        ort.env.wasm.wasmPaths = ORT;
+        ort.env.wasm.numThreads = 1;
+        return ort.InferenceSession.create(MODEL);
+    })().catch(e => { modelSudut = null; throw e; });   // boleh dicoba lagi
+}
+
+async function deteksiAI() {
+    const N = 256, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const x = c.getContext('2d');
+    x.drawImage(sumber, 0, 0, N, N);
+    const d = x.getImageData(0, 0, N, N).data;
+    const isi = new Float32Array(3 * N * N);
+    for (let i = 0; i < N*N; i++) {
+        isi[i] = d[i*4+2] / 255;            // urutan BGR, sesuai model
+        isi[N*N + i] = d[i*4+1] / 255;
+        isi[2*N*N + i] = d[i*4] / 255;
+    }
+    const model = await muatModel();
+    const keluar = await model.run({ [model.inputNames[0]]: new ort.Tensor('float32', isi, [1, 3, N, N]) });
+    const peta = keluar[model.outputNames[0]];
+    const [, , h, w] = peta.dims;
+
+    // Tiap peta berisi satu sudut: ambil pusat gumpalan terbesar di atas 0,3
+    const titik = [];
+    for (let k = 0; k < 4; k++) {
+        const v = peta.data.subarray(k*w*h, (k+1)*w*h);
+        const dilihat = new Uint8Array(w * h);
+        let terbaik = null, luas = 0;
+        for (let awal = 0; awal < w*h; awal++) {
+            if (dilihat[awal] || v[awal] < 0.3) continue;
+            const tumpuk = [awal];
+            dilihat[awal] = 1;
+            let n = 0, jx = 0, jy = 0;
+            while (tumpuk.length) {
+                const p = tumpuk.pop(), px = p % w, py = (p - px) / w;
+                n++; jx += px + 0.5; jy += py + 0.5;
+                for (const q of [px > 0 ? p-1 : -1, px < w-1 ? p+1 : -1, p-w, p+w]) {
+                    if (q >= 0 && q < w*h && !dilihat[q] && v[q] >= 0.3) { dilihat[q] = 1; tumpuk.push(q); }
+                }
+            }
+            if (n > luas) { luas = n; terbaik = [jx/n * sumber.width/w, jy/n * sumber.height/h]; }
+        }
+        if (!terbaik) return null;
+        titik.push(terbaik);
+    }
+    return titik;
+}
+
 // Tampilkan foto dengan 4 titik sudut
-function siapkan() {
+async function siapkan() {
     const w = sumber.width, h = sumber.height, m = 0.06;
-    sudut = deteksiSudut() || [[w*m, h*m], [w*(1-m), h*m], [w*(1-m), h*(1-m)], [w*m, h*(1-m)]];
+    kanvas.width = w; kanvas.height = h;
+    $('editor').hidden = false; $('kosong').hidden = true;
+    sudut = [];
+    ctx.drawImage(sumber, 0, 0);
+    $('tambah').disabled = $('putar').disabled = true;
+    $('info').textContent = 'Mencari sudut kertas...';
+
+    let hasil = null, pakaiAI = false;
+    try { hasil = await deteksiAI(); pakaiAI = !!hasil; }
+    catch (e) { console.error(e); }
+    sudut = hasil || deteksiSudut() || [[w*m, h*m], [w*(1-m), h*m], [w*(1-m), h*(1-m)], [w*m, h*(1-m)]];
     // Geser sudut sedikit ke dalam supaya tepi meja/lantai tidak ikut
     const tx = sudut.reduce((a, p) => a + p[0], 0) / 4, ty = sudut.reduce((a, p) => a + p[1], 0) / 4;
     sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.008, y + (ty - y) * 0.008]);
-    kanvas.width = w; kanvas.height = h;
-    $('editor').hidden = false; $('kosong').hidden = true;
-    $('info').textContent = 'Cek 4 titik sudut, geser kalau kurang pas' + (antrean.length ? ` (${antrean.length} foto lagi)` : '');
+    $('tambah').disabled = $('putar').disabled = false;
+    $('info').textContent = (pakaiAI ? 'Sudut dicari AI' : 'Sudut dicari cara biasa') + ', geser kalau kurang pas'
+        + (antrean.length ? ` (${antrean.length} foto lagi)` : '');
     gambar();
 }
 
@@ -109,6 +180,7 @@ function posisi(e) {
     return [(e.clientX - r.left) * kanvas.width / r.width, (e.clientY - r.top) * kanvas.height / r.height];
 }
 kanvas.onpointerdown = e => {
+    if (!sudut.length) return;
     const [x, y] = posisi(e);
     const jarak = sudut.map(p => Math.hypot(p[0] - x, p[1] - y));
     aktif = jarak.indexOf(Math.min(...jarak));
