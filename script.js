@@ -701,7 +701,7 @@ function daftar() {
         plus.onclick = () => $('pilih').click();
         $('halaman').append(plus);
     }
-    $('unduh').hidden = !halaman.length;
+    $('unduh').hidden = $('scanBaru').hidden = !halaman.length;
     $('nama').hidden = !halaman.length;
 }
 
@@ -735,11 +735,27 @@ function buatPdf(daftarGambar) {
 
 $('unduh').onclick = async () => {
     const nama = bersihkan($('nama').value, 'hasil-scan');
-    if ($('format').value === 'pdf') return simpanHasil(buatPdf(halaman), nama + '.pdf', halaman.length);
-    for (let i = 0; i < halaman.length; i++) {
-        const blob = await (await fetch(halaman[i].data)).blob();
-        simpanHasil(blob, nama + (halaman.length > 1 ? '_' + (i + 1) : '') + '.jpg', 1);
+    const daftarHalaman = [...halaman];
+    if ($('format').value === 'pdf') simpanHasil(buatPdf(daftarHalaman), nama + '.pdf', daftarHalaman.length);
+    else for (let i = 0; i < daftarHalaman.length; i++) {
+        const blob = await (await fetch(daftarHalaman[i].data)).blob();
+        simpanHasil(blob, nama + (daftarHalaman.length > 1 ? '_' + (i + 1) : '') + '.jpg', 1);
     }
+    kosongkanScan();   // dokumen berikutnya mulai dari nol (file lama ada di "File terakhir")
+};
+
+function kosongkanScan() {
+    halaman = []; antrean = []; sumber = null;
+    $('nama').value = '';
+    $('editor').hidden = true; $('kosong').hidden = false;
+    daftar();
+}
+$('scanBaru').onclick = () => { if (confirm('Kosongkan semua halaman yang belum diunduh?')) kosongkanScan(); };
+
+$('hapusSemua').onclick = async () => {
+    if (!confirm('Hapus semua file di riwayat?')) return;
+    await transaksi('readwrite', toko => toko.clear());
+    tampilkanRiwayat();
 };
 
 // ===== Riwayat unduhan (disimpan di browser ini saja) =====
@@ -804,3 +820,6 @@ async function tampilkanRiwayat() {
 }
 
 tampilkanRiwayat();
+
+// Simpan web di perangkat supaya bisa dibuka tanpa internet
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(console.error));

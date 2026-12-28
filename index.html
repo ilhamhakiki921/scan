@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FMS - Fotocopy Mboten Saget</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2563eb">
 </head>
 <body>
 <main>
@@ -20,7 +23,8 @@
   <button data-ke="foto" data-tab="latar"><b>Latar foto</b><small>Hapus dan ganti</small></button>
   <button data-ke="foto" data-tab="posisi"><b>Ukuran foto</b><small>Atur posisi</small></button>
  </div>
- <div id="riwayat" hidden><h2>File terakhir</h2><ul id="daftar-riwayat"></ul></div>
+ <div id="riwayat" hidden><h2>File terakhir</h2><ul id="daftar-riwayat"></ul>
+  <p class="catatan">Disimpan di HP ini saja. Hapus kalau HP dipakai orang lain.</p><button id="hapusSemua" class="bahaya lebar">Hapus semua riwayat</button></div>
 </section>
 
 <section class="layar" id="scan" hidden>
@@ -29,12 +33,13 @@
  <div id="editor" hidden><p id="info"></p><canvas id="kanvas"></canvas>
   <div class="dua"><button id="putar">Putar</button><button id="tambah" class="utama">Tambah halaman</button></div></div>
  <div class="dua">
-  <label>Mode warna<select id="mode"><option value="otomatis">Otomatis (disarankan)</option><option value="warna">Berwarna</option><option value="dokumen">Hitam putih</option><option value="abu">Abu-abu</option><option value="asli">Warna asli</option></select></label>
+  <label>Mode warna<select id="mode"><option value="otomatis">Otomatis</option><option value="warna">Berwarna</option><option value="dokumen">Hitam putih</option><option value="abu">Abu-abu</option><option value="asli">Warna asli</option></select></label>
   <label>Simpan sebagai<select id="format"><option value="pdf">PDF</option><option value="jpg">JPG</option></select></label>
  </div>
  <div id="halaman" class="grid"></div>
  <input id="nama" placeholder="Nama file (contoh: Tugas Ilham)" hidden>
  <button id="unduh" class="utama lebar" hidden>Unduh hasil scan</button>
+ <button id="scanBaru" class="lebar" hidden>Scan baru (kosongkan halaman)</button>
  <div class="dua"><label class="tombol">Galeri<input type="file" id="pilih" accept="image/*" multiple hidden></label>
   <label class="tombol utama">Pindai<input type="file" id="kamera" accept="image/*" capture="environment" hidden></label></div>
 </section>
@@ -85,8 +90,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="script.js?v=10"></script>
-<script src="fitur.js?v=12"></script>
-<script src="kamera.js?v=3"></script>
+<script src="script.js?v=11"></script>
+<script src="fitur.js?v=13"></script>
+<script src="kamera.js?v=4"></script>
 </body>
 </html>

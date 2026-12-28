@@ -89,6 +89,7 @@
     async function buka() {
         tutup();
         const nomor = sesi;
+        if (!history.state?.kamera) history.pushState({ layar: 'scan', kamera: true }, '');
         layar.hidden = false; info.textContent = 'Membuka kamera...'; gambarKotak(null);
         try {
             const s = await navigator.mediaDevices.getUserMedia({ audio: false,
@@ -99,7 +100,7 @@
             $('kamFlash').hidden = !s.getVideoTracks()[0].getCapabilities?.().torch;
             pantau(nomor);
         } catch (e) {
-            console.error(e); tutup();
+            console.error(e); keluar();
             alert('Kamera tidak bisa dibuka (cek izin kamera). Tekan "Pindai" lagi untuk memakai kamera bawaan HP.');
             gagal = true;
         }
@@ -118,10 +119,16 @@
         const c = document.createElement('canvas');
         c.width = video.videoWidth; c.height = video.videoHeight;
         c.getContext('2d').drawImage(video, 0, 0);
-        tutup();
+        keluar();
         c.toBlob(b => { antrean.push(new File([b], 'kamera.jpg', { type: 'image/jpeg' })); berikutnya(); }, 'image/jpeg', 0.95);
     };
-    $('kamTutup').onclick = tutup;
+    // Tutup kamera sekaligus buang catatan "kembali"-nya
+    function keluar() {
+        tutup();
+        if (history.state?.kamera) history.back();
+    }
+    $('kamTutup').onclick = keluar;
+    window.addEventListener('popstate', () => { if (!layar.hidden) tutup(); });
     window.addEventListener('pagehide', tutup);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) tutup(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && !layar.hidden) keluar(); });
 })();

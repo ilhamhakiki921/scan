@@ -1,12 +1,22 @@
 // ===== Navigasi =====
 const semua = s => document.querySelectorAll(s);
-function buka(id, tab) {
+function buka(id, tab, dariKembali) {
+    if (!dariKembali) catatLayar(id);
     semua('.layar').forEach(l => l.hidden = l.id !== id);
     document.querySelector('nav').hidden = id === 'splash';
     semua('nav button').forEach(b => b.classList.toggle('on', b.dataset.ke === id));
     if (tab) document.querySelector(`#${id} .tab [data-tab="${tab}"]`).click();
     document.querySelector('main').scrollTop = 0;
 }
+// Tombol "kembali" di HP: pindah ke layar sebelumnya, bukan keluar dari web
+function catatLayar(id) {
+    const kini = history.state?.layar;
+    if (kini === id) return;
+    if (kini === 'beranda') history.pushState({ layar: id }, '');
+    else history.replaceState({ layar: id }, '');   // antar menu: "kembali" selalu ke beranda
+}
+history.replaceState({ layar: 'splash' }, '');
+window.addEventListener('popstate', e => buka(e.state?.layar || 'beranda', null, true));
 semua('[data-ke]').forEach(b => b.onclick = () => buka(b.dataset.ke, b.dataset.tab));
 semua('.tab button').forEach(b => b.onclick = () => {
     [...b.parentNode.children].forEach(x => x.classList.toggle('on', x === b));
@@ -164,11 +174,13 @@ $('konversikan').onclick = () => {
                 else hasil.push([`${dasar}.${ext}`, await keBlob(c, tipe)]);
             }
         }
-        if (lembar.length) return simpanHasil(buatPdf(lembar), antreKonv[0].name.replace(/\.[^.]+$/, '') + '.pdf', lembar.length);
-        if (hasil.length === 1) return simpanHasil(hasil[0][1], hasil[0][0], 1);
+        const selesai = () => { antreKonv = []; daftarKonv(); };
+        if (lembar.length) { simpanHasil(buatPdf(lembar), antreKonv[0].name.replace(/\.[^.]+$/, '') + '.pdf', lembar.length); return selesai(); }
+        if (hasil.length === 1) { simpanHasil(hasil[0][1], hasil[0][0], 1); return selesai(); }
         const zip = new JSZip();
         hasil.forEach(([n, b], i) => zip.file(zip.file(n) ? i + '_' + n : n, b));
         simpanHasil(await zip.generateAsync({ type: 'blob' }), 'hasil-konversi.zip', hasil.length);
+        selesai();
     });
 };
 
