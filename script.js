@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const kanvas = $('kanvas'), ctx = kanvas.getContext('2d');
+let lengkung = null;
 let antrean = [], sumber = null, sudut = [], aktif = -1, halaman = [];
 
 $('pilih').onchange = $('kamera').onchange = e => {
@@ -26,14 +27,14 @@ function berikutnya() {
 }
 
 // Cari 4 sudut kertas: area terang terbesar di foto
-function deteksiSudut() {
-    const skala = 400 / Math.max(sumber.width, sumber.height);
-    const w = Math.round(sumber.width * skala), h = Math.round(sumber.height * skala);
+function deteksiSudut(foto = sumber) {
+    const skala = 400 / Math.max(foto.width, foto.height);
+    const w = Math.round(foto.width * skala), h = Math.round(foto.height * skala);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const x = c.getContext('2d');
     x.filter = 'blur(2px)';
-    x.drawImage(sumber, 0, 0, w, h);
+    x.drawImage(foto, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h).data;
 
     // Kertas putih punya nilai R, G, B yang sama-sama tinggi
@@ -93,15 +94,30 @@ function muatModel() {
         });
         ort.env.wasm.wasmPaths = ORT;
         ort.env.wasm.numThreads = 1;
-        return ort.InferenceSession.create(MODEL);
+        return ort.InferenceSession.create(await ambilModel());
     })().catch(e => { modelSudut = null; throw e; });   // boleh dicoba lagi
 }
 
-async function deteksiAI() {
+// Simpan model di perangkat supaya tidak diunduh ulang (hanya jalan di https / localhost)
+async function ambilModel() {
+    const gudang = window.caches && await caches.open('model-sudut').catch(() => null);
+    let res = gudang && await gudang.match(MODEL);
+    if (!res) {
+        res = await fetch(MODEL);
+        if (!res.ok) throw new Error('Model gagal diunduh');
+        if (gudang) await gudang.put(MODEL, res.clone()).catch(() => {});
+    }
+    return new Uint8Array(await res.arrayBuffer());
+}
+
+// Mulai siapkan AI begitu tombol Galeri/Pindai ditekan, selagi kamu memilih atau memotret
+['pilih', 'kamera'].forEach(id => $(id).parentElement.addEventListener('click', () => muatModel().catch(() => {})));
+
+async function deteksiAI(foto = sumber) {
     const N = 256, c = document.createElement('canvas');
     c.width = c.height = N;
     const x = c.getContext('2d');
-    x.drawImage(sumber, 0, 0, N, N);
+    x.drawImage(foto, 0, 0, N, N);
     const d = x.getImageData(0, 0, N, N).data;
     const isi = new Float32Array(3 * N * N);
     for (let i = 0; i < N*N; i++) {
@@ -132,12 +148,146 @@ async function deteksiAI() {
                     if (q >= 0 && q < w*h && !dilihat[q] && v[q] >= 0.3) { dilihat[q] = 1; tumpuk.push(q); }
                 }
             }
-            if (n > luas) { luas = n; terbaik = [jx/n * sumber.width/w, jy/n * sumber.height/h]; }
+            if (n > luas) { luas = n; terbaik = [jx/n * foto.width/w, jy/n * foto.height/h]; }
         }
         if (!terbaik) return null;
         titik.push(terbaik);
     }
     return titik;
+}
+
+// Tempelkan tiap sisi ke tepi kertas yang sebenarnya (sudut dari AI masih kasar)
+function rapatkanSudut(titik) {
+    const skala = Math.min(1, 1000 / Math.max(sumber.width, sumber.height));
+    const w = Math.round(sumber.width * skala), h = Math.round(sumber.height * skala);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.filter = 'blur(1px)';
+    x.drawImage(sumber, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const q = titik.map(([px, py]) => [px * skala, py * skala]);
+    const R = Math.round(Math.max(w, h) * 0.035);   // jarak cari ke luar/dalam
+
+    const garis = q.map((a, k) => {
+        const b = q[(k+1) % 4];
+        const panjang = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
+        const nx = (b[1]-a[1]) / panjang, ny = -(b[0]-a[0]) / panjang;   // arah ke luar
+
+        // Kekuatan tepi di tiap titik sampel untuk tiap pergeseran (-R..R)
+        const peta = [];
+        for (let s = 0; s < 60; s++) {
+            const t = 0.04 + 0.92 * s / 59;
+            const bx = a[0] + (b[0]-a[0]) * t, by = a[1] + (b[1]-a[1]) * t;
+            const kolom = new Float32Array(2*R + 1);
+            for (let o = -R; o <= R; o++) {
+                const ambil = j => {
+                    const px = Math.round(bx + nx*(o+j)), py = Math.round(by + ny*(o+j));
+                    return px < 0 || py < 0 || px >= w || py >= h ? -1 : (py*w + px) * 4;
+                };
+                const luar = ambil(3), dalam = ambil(-3);
+                if (luar >= 0 && dalam >= 0) kolom[o+R] = Math.abs(d[luar]-d[dalam]) + Math.abs(d[luar+1]-d[dalam+1]) + Math.abs(d[luar+2]-d[dalam+2]);
+            }
+            peta.push(kolom);
+        }
+
+        // Coba semua garis miring di sekitar sisi, pilih yang tepinya paling utuh
+        let terbaik = 0, o1 = 0, o2 = 0;
+        for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+            let nilai = 0;
+            for (let s = 0; s < 60; s++) nilai += Math.min(90, peta[s][Math.round(i + (j-i) * (0.04 + 0.92*s/59)) + R]);
+            nilai *= 1 - 0.12 * (Math.abs(i) + Math.abs(j)) / (2*R);   // utamakan yang dekat tebakan AI
+            if (nilai > terbaik) { terbaik = nilai; o1 = i; o2 = j; }
+        }
+        if (terbaik / 60 < 25) { o1 = o2 = 0; }   // tepi tidak jelas: pakai tebakan AI
+        // Haluskan: geser sedikit (maks. 4 piksel) ke titik perubahan warna paling tajam
+        if (terbaik / 60 >= 25) {
+            let tajam = -1, p1 = o1, p2 = o2;
+            for (let i = o1-4; i <= o1+4; i++) for (let j = o2-4; j <= o2+4; j++) {
+                let nilai = 0;
+                for (let s = 0; s < 60; s++) {
+                    const t = 0.04 + 0.92*s/59, o = i + (j-i)*t;
+                    const bx = a[0] + (b[0]-a[0])*t + nx*o, by = a[1] + (b[1]-a[1])*t + ny*o;
+                    const l = (Math.round(by+ny)*w + Math.round(bx+nx)) * 4, m = (Math.round(by-ny)*w + Math.round(bx-nx)) * 4;
+                    if (d[l] === undefined || d[m] === undefined) continue;
+                    nilai += Math.min(90, Math.abs(d[l]-d[m]) + Math.abs(d[l+1]-d[m+1]) + Math.abs(d[l+2]-d[m+2]));
+                }
+                if (nilai > tajam) { tajam = nilai; p1 = i; p2 = j; }
+            }
+            o1 = p1; o2 = p2;
+        }
+        return [[a[0] + nx*o1, a[1] + ny*o1], [b[0] + nx*o2, b[1] + ny*o2]];
+    });
+
+    // Sudut baru = perpotongan dua sisi yang bertemu
+    return q.map((lama, k) => {
+        const [p1, p2] = garis[(k+3) % 4], [p3, p4] = garis[k];
+        const rx = p2[0]-p1[0], ry = p2[1]-p1[1], sx = p4[0]-p3[0], sy = p4[1]-p3[1];
+        const det = rx*sy - ry*sx;
+        let titikBaru = lama;
+        if (Math.abs(det) > 1e-6) {
+            const t = ((p3[0]-p1[0])*sy - (p3[1]-p1[1])*sx) / det;
+            titikBaru = [p1[0] + rx*t, p1[1] + ry*t];
+        }
+        return [Math.max(0, Math.min(sumber.width, titikBaru[0] / skala)), Math.max(0, Math.min(sumber.height, titikBaru[1] / skala))];
+    });
+}
+
+// Ukur lengkungan tiap sisi. Hasil: [p, q] per sisi, geseran ke luar = t(1-t)(p + q(2t-1))
+function cariLengkung(titik) {
+    const skala = Math.min(1, 1000 / Math.max(sumber.width, sumber.height));
+    const w = Math.round(sumber.width * skala), h = Math.round(sumber.height * skala);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.filter = 'blur(1px)';
+    x.drawImage(sumber, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const q4 = titik.map(([px, py]) => [px * skala, py * skala]);
+    const R = Math.round(Math.max(w, h) * 0.05);   // lengkungan terbesar yang dicari
+    const G = 10;                                  // toleransi geser lurus
+    const S = 50, ts = Array.from({ length: S }, (_, i) => 0.03 + 0.94 * i / (S-1));
+
+    return q4.map((a, k) => {
+        const b = q4[(k+1) % 4];
+        const panjang = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
+        const nx = (b[1]-a[1]) / panjang, ny = -(b[0]-a[0]) / panjang;
+        const lebar = 2 * (R+G) + 1;
+        const peta = new Float32Array(S * lebar);
+        ts.forEach((t, s) => {
+            const bx = a[0] + (b[0]-a[0]) * t, by = a[1] + (b[1]-a[1]) * t;
+            for (let o = -R-G; o <= R+G; o++) {
+                const lx = Math.round(bx + nx*(o+1)), ly = Math.round(by + ny*(o+1));
+                const mx = Math.round(bx + nx*(o-1)), my = Math.round(by + ny*(o-1));
+                if (Math.min(lx, mx, ly, my) < 0 || Math.max(lx, mx) >= w || Math.max(ly, my) >= h) continue;
+                const l = (ly*w + lx) * 4, m = (my*w + mx) * 4;
+                peta[s*lebar + o+R+G] = Math.min(90, Math.abs(d[l]-d[m]) + Math.abs(d[l+1]-d[m+1]) + Math.abs(d[l+2]-d[m+2]));
+            }
+        });
+        const bobot = ts.map(t => t * (1-t)), miring = ts.map(t => t * (1-t) * (2*t-1));
+        let lurus = 0, terbaik = 0, hasil = [0, 0];
+        for (let p = -4*R; p <= 4*R; p += 4) for (let r = -12*Math.floor(R/3); r <= 12*Math.floor(R/3); r += 12) {
+            const geser = ts.map((t, s) => bobot[s]*p + miring[s]*r);
+            if (geser.some(v => Math.abs(v) > R)) continue;
+            for (let g = -G; g <= G; g++) {
+                let nilai = 0;
+                for (let s = 0; s < S; s++) nilai += peta[s*lebar + Math.round(geser[s] + g) + R+G];
+                if (!p && !r && nilai > lurus) lurus = nilai;
+                const adil = nilai * (1 - 0.02 * (Math.abs(p) + Math.abs(r)) / (8*R));   // seri: pilih yang lebih lurus
+                if (adil > terbaik) { terbaik = adil; hasil = [p, r]; }
+            }
+        }
+        // Dianggap melengkung hanya kalau jelas lebih pas daripada garis lurus
+        if (terbaik / S < 25 || terbaik < lurus * 1.15) return [0, 0];
+        return [hasil[0] / skala, hasil[1] / skala];
+    });
+}
+
+// Geseran (x, y) sebuah sisi lengkung pada posisi t (0..1) dari titik a ke b
+function geserSisi(a, b, [p, q], t) {
+    const panjang = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1;
+    const o = t * (1-t) * (p + q * (2*t-1));
+    return [(b[1]-a[1]) / panjang * o, -(b[0]-a[0]) / panjang * o];
 }
 
 // Dokumen digital (ekspor Word, tangkapan layar): keempat tepinya putih polos
@@ -165,6 +315,7 @@ async function siapkan() {
     kanvas.width = w; kanvas.height = h;
     $('editor').hidden = false; $('kosong').hidden = true;
     sudut = [];
+    lengkung = null;
     ctx.drawImage(sumber, 0, 0);
     $('tambah').disabled = $('putar').disabled = true;
     $('info').textContent = 'Mencari sudut kertas...';
@@ -176,9 +327,11 @@ async function siapkan() {
         catch (e) { console.error(e); }
     }
     sudut = penuh ? [[0, 0], [w, 0], [w, h], [0, h]] : hasil || deteksiSudut() || [[w*m, h*m], [w*(1-m), h*m], [w*(1-m), h*(1-m)], [w*m, h*(1-m)]];
+    if (!penuh && sudut.length === 4) sudut = rapatkanSudut(sudut);
     // Geser sudut sedikit ke dalam supaya tepi meja/lantai tidak ikut
     const tx = sudut.reduce((a, p) => a + p[0], 0) / 4, ty = sudut.reduce((a, p) => a + p[1], 0) / 4;
-    if (!penuh) sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.008, y + (ty - y) * 0.008]);
+    if (!penuh) sudut = sudut.map(([x, y]) => [x + (tx - x) * 0.004, y + (ty - y) * 0.004]);
+    if (!penuh) lengkung = cariLengkung(sudut);
     $('tambah').disabled = $('putar').disabled = false;
     $('info').textContent = (penuh ? 'Dokumen sudah penuh, tidak dipotong' : (pakaiAI ? 'Sudut dicari AI' : 'Sudut dicari cara biasa') + ', geser kalau kurang pas')
         + (antrean.length ? ` (${antrean.length} foto lagi)` : '');
@@ -192,7 +345,14 @@ function gambar() {
     ctx.strokeStyle = '#0ea5e9'; ctx.fillStyle = 'rgba(14,165,233,.6)';
     ctx.lineWidth = radius() / 4;
     ctx.beginPath();
-    sudut.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    sudut.forEach((a, k) => {
+        const b = sudut[(k+1) % 4];
+        if (!k) ctx.moveTo(...a);
+        for (let n = 1; n <= 30; n++) {
+            const t = n / 30, [dx, dy] = lengkung ? geserSisi(a, b, lengkung[k], t) : [0, 0];
+            ctx.lineTo(a[0] + (b[0]-a[0])*t + dx, a[1] + (b[1]-a[1])*t + dy);
+        }
+    });
     ctx.closePath(); ctx.stroke();
     sudut.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, radius(), 0, 7); ctx.fill(); });
 }
@@ -212,10 +372,14 @@ kanvas.onpointerdown = e => {
 kanvas.onpointermove = e => {
     if (aktif < 0) return;
     const [x, y] = posisi(e);
+    lengkung = null;   // dihitung ulang saat titik dilepas
     sudut[aktif] = [Math.max(0, Math.min(kanvas.width, x)), Math.max(0, Math.min(kanvas.height, y))];
     gambar();
 };
-kanvas.onpointerup = kanvas.onpointercancel = () => aktif = -1;
+kanvas.onpointerup = kanvas.onpointercancel = () => {
+    if (aktif >= 0) { lengkung = cariLengkung(sudut); gambar(); }
+    aktif = -1;
+};
 
 $('putar').onclick = () => {
     const c = document.createElement('canvas');
@@ -243,11 +407,26 @@ function luruskan() {
     const sw = sumber.width, sh = sumber.height;
     const asal = sumber.getContext('2d').getImageData(0, 0, sw, sh).data;
     const hasil = new ImageData(W, H);
+    const peta = (u, v) => {
+        const z = g*u + h*v + 1;
+        return [((b[0]-a[0]+g*b[0])*u + (d[0]-a[0]+h*d[0])*v + a[0]) / z,
+                ((b[1]-a[1]+g*b[1])*u + (d[1]-a[1]+h*d[1])*v + a[1]) / z];
+    };
+    // Koreksi lengkungan di keempat sisi (nol kalau sisinya lurus)
+    const tepi = (k, titik) => {
+        const p = sudut[k], q = sudut[(k+1) % 4], rx = q[0]-p[0], ry = q[1]-p[1];
+        const t = ((titik[0]-p[0])*rx + (titik[1]-p[1])*ry) / (rx*rx + ry*ry || 1);
+        return geserSisi(p, q, lengkung ? lengkung[k] : [0, 0], Math.max(0, Math.min(1, t)));
+    };
+    const lAtas = [], lBawah = [], lKiri = [], lKanan = [];
+    for (let x = 0; x < W; x++) { lAtas[x] = tepi(0, peta(x/W, 0)); lBawah[x] = tepi(2, peta(x/W, 1)); }
+    for (let y = 0; y < H; y++) { lKiri[y] = tepi(3, peta(0, y/H)); lKanan[y] = tepi(1, peta(1, y/H)); }
+
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
-            const u = x / W, v = y / H, z = g*u + h*v + 1;
-            const sx = Math.max(0, Math.min(sw-1.001, ((b[0]-a[0]+g*b[0])*u + (d[0]-a[0]+h*d[0])*v + a[0]) / z));
-            const sy = Math.max(0, Math.min(sh-1.001, ((b[1]-a[1]+g*b[1])*u + (d[1]-a[1]+h*d[1])*v + a[1]) / z));
+            const u = x / W, v = y / H, [px, py] = peta(u, v);
+            const sx = Math.max(0, Math.min(sw-1.001, px + lAtas[x][0]*(1-v) + lBawah[x][0]*v + lKiri[y][0]*(1-u) + lKanan[y][0]*u));
+            const sy = Math.max(0, Math.min(sh-1.001, py + lAtas[x][1]*(1-v) + lBawah[x][1]*v + lKiri[y][1]*(1-u) + lKanan[y][1]*u));
             const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0;
             const s = (y0*sw + x0) * 4, t = (y*W + x) * 4, bawah = s + sw*4;
             for (let k = 0; k < 3; k++) {
@@ -393,8 +572,38 @@ function tajamkan(img) {
     return img;
 }
 
+// Putihkan sisa alas di pinggir hasil scan (hanya untuk dokumen berlatar putih)
+function bersihkanPinggir(img) {
+    const { width: W, height: H, data } = img;
+    const lajur = Math.round(Math.min(W, H) * 0.03);
+    const gelap = i => Math.min(data[i*4], data[i*4+1], data[i*4+2]) < 215;
+    const keTepi = i => Math.min(i % W, W-1 - i % W, (i / W) | 0, H-1 - ((i / W) | 0));
+
+    let putih = 0, total = 0;
+    for (let i = 0; i < W*H; i++) if (keTepi(i) < lajur) { total++; if (!gelap(i)) putih++; }
+    if (putih / total < 0.7) return img;   // pinggirnya berwarna (uang, foto): biarkan
+
+    const dilihat = new Uint8Array(W * H);
+    for (let awal = 0; awal < W*H; awal++) {
+        if (dilihat[awal] || keTepi(awal) || !gelap(awal)) continue;
+        const bercak = [awal];
+        dilihat[awal] = 1;
+        let dalam = false;
+        for (let n = 0; n < bercak.length; n++) {
+            const p = bercak[n], x = p % W;
+            if (keTepi(p) >= lajur) dalam = true;   // menyambung ke isi dokumen
+            for (const q of [x ? p-1 : -1, x < W-1 ? p+1 : -1, p-W, p+W]) {
+                if (q >= 0 && q < W*H && !dilihat[q] && gelap(q)) { dilihat[q] = 1; bercak.push(q); }
+            }
+        }
+        if (!dalam) for (const p of bercak) data[p*4] = data[p*4+1] = data[p*4+2] = 255;
+    }
+    return img;
+}
+
 $('tambah').onclick = () => {
-    const img = filter(tajamkan(luruskan()), $('mode').value);
+    let img = filter(tajamkan(luruskan()), $('mode').value);
+    if ($('mode').value !== 'asli') img = bersihkanPinggir(img);
     const c = document.createElement('canvas');
     c.width = img.width; c.height = img.height;
     c.getContext('2d').putImageData(img, 0, 0);
