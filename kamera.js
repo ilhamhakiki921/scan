@@ -52,7 +52,7 @@
 
     async function pantau(nomor) {
         let lama = null, kosong = 0;
-        if (modelGagal) { modelGagal = false; siapkanAI(); }
+        if (modelGagal) { modelGagal = false; siapkanAI(); }   // coba muat lagi
         while (nomor === sesi) {
             if (video.videoWidth) {
                 const skala = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
@@ -62,13 +62,12 @@
                 if (lapis.width !== video.videoWidth || lapis.height !== video.videoHeight) {
                     lapis.width = video.videoWidth; lapis.height = video.videoHeight;
                 }
-                // Selagi AI belum siap, pakai deteksi biasa supaya kotak langsung muncul
+                // Deteksi biasa hanya dipakai kalau AI gagal; selagi AI dimuat, jangan tampilkan kotak asal
                 let titik = null;
                 if (modelSiap) {
                     try { titik = await deteksiAI(kecil); }
-                    catch (e) { console.error(e); modelSiap = false; }
-                }
-                if (!modelSiap) titik = deteksiSudut(kecil);
+                    catch (e) { console.error(e); modelSiap = false; modelGagal = true; }
+                } else if (modelGagal) titik = deteksiSudut(kecil);
                 if (nomor !== sesi) return;
                 if (titik && luas(titik) < kecil.width * kecil.height * 0.1) titik = null;
                 if (titik) {
@@ -79,7 +78,9 @@
                     lama = titik; kosong = 0;
                 } else if (++kosong > 3) lama = null;
                 gambarKotak(lama);
-                info.textContent = lama ? 'Kertas terdeteksi' : 'Arahkan ke kertas';
+                info.textContent = modelSiap ? (lama ? 'Kertas terdeteksi (AI)' : 'Arahkan ke kertas')
+                    : modelGagal ? 'AI gagal dimuat, pakai deteksi sederhana (kurang akurat)'
+                    : 'Menyiapkan AI... (boleh langsung jepret)';
             }
             await new Promise(ok => setTimeout(ok, 120));
         }
