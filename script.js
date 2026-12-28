@@ -519,9 +519,76 @@ function warnaBersih(img) {
     return img;
 }
 
+// Rata-rata piksel di sekitarnya (box blur)
+function kaburkan(img, r) {
+    const { width: W, height: H, data } = img;
+    let asal = new Uint8ClampedArray(data);
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+        const hasil = new Uint8ClampedArray(asal);
+        const langkah = (dx ? 1 : W) * 4, panjang = dx ? W : H, baris = dx ? H : W;
+        for (let j = 0; j < baris; j++) for (let k = 0; k < 3; k++) {
+            const awal = (dx ? j*W : j) * 4 + k;
+            const ambil = i => asal[awal + Math.max(0, Math.min(panjang-1, i)) * langkah];
+            let jml = 0;
+            for (let i = -r; i <= r; i++) jml += ambil(i);
+            for (let i = 0; i < panjang; i++) {
+                hasil[awal + i*langkah] = jml / (2*r + 1);
+                jml += ambil(i+r+1) - ambil(i-r);
+            }
+        }
+        asal = hasil;
+    }
+    return new ImageData(asal, W, H);
+}
+
+// Otomatis: ratakan cahaya, tegaskan tulisan pudar, buang noise
+function otomatis(img) {
+    const { width: W, height: H, data } = img, N = W * H;
+    // Warna kertas (termasuk bayangan) diukur dari salinan yang dikaburkan, supaya noise tidak mengacaukan
+    const latar = latarKertas(kaburkan(img, 1));
+    const { w, h } = latar[0];
+    const rasio = new Float32Array(N * 3), terang = new Float32Array(N);   // 1 = seterang kertas
+    for (let y = 0; y < H; y++) {
+        const gy = Math.min(h - 1.001, y * h / H), y0 = gy | 0, fy = gy - y0;
+        for (let x = 0; x < W; x++) {
+            const gx = Math.min(w - 1.001, x * w / W), x0 = gx | 0, fx = gx - x0;
+            const i = y*W + x, a = y0*w + x0;
+            for (let c = 0; c < 3; c++) {
+                const p = latar[c].p;
+                const bg = (p[a]*(1-fx) + p[a+1]*fx) * (1-fy) + (p[a+w]*(1-fx) + p[a+w+1]*fx) * fy;
+                rasio[i*3+c] = data[i*4+c] / (bg || 1);
+            }
+            terang[i] = 0.299*rasio[i*3] + 0.587*rasio[i*3+1] + 0.114*rasio[i*3+2];
+        }
+    }
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            const i = y*W + x;
+            // Rata-rata 5x5: noise saling meniadakan, goresan tulisan tetap gelap
+            let jml = 0, n = 0;
+            for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+                if (x+dx >= 0 && x+dx < W && y+dy >= 0 && y+dy < H) { jml += terang[i + dy*W + dx]; n++; }
+            // Goresan tipis: rata-rata 3x3 ikut gelap. Noise satu piksel: tidak
+            let kecil = 0, m = 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+                if (x+dx >= 0 && x+dx < W && y+dy >= 0 && y+dy < H) { kecil += terang[i + dy*W + dx]; m++; }
+            const polos = jml / n > 0.9 && kecil / m > 0.88 && terang[i] > 0.65;
+            const v = [0, 1, 2].map(c => {
+                if (polos) return 255;
+                const t = Math.max(0, Math.min(1, (rasio[i*3+c] - 0.25) / 0.68));
+                return Math.pow(t, 1.8) * 255;   // pangkat > 1: tulisan pudar jadi lebih tegas
+            });
+            const abu = 0.299*v[0] + 0.587*v[1] + 0.114*v[2];
+            for (let c = 0; c < 3; c++) data[i*4+c] = abu + (v[c] - abu) * 1.15;
+        }
+    }
+    return img;
+}
+
 // Mode warna, abu-abu, dan hitam putih
 function filter(img, mode) {
     if (mode === 'asli') return img;
+    if (mode === 'otomatis') return otomatis(img);
     if (mode === 'warna') return warnaBersih(img);
     const { width: W, height: H, data } = img;
     const abu = new Float32Array(W * H);
