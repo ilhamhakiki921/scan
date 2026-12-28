@@ -3,6 +3,7 @@
     const layar = document.createElement('div');
     layar.id = 'kameraLangsung'; layar.hidden = true;
     layar.innerHTML = '<button id="kamTutup" type="button">&times;</button>'
+        + '<button id="kamFlash" type="button" hidden>&#9889; Flash</button>'
         + '<div id="kamIsi"><video playsinline muted autoplay></video><canvas></canvas></div>'
         + '<p id="kamInfo"></p><button id="kamJepret" type="button" aria-label="Ambil foto"></button>';
     document.body.append(layar);
@@ -14,7 +15,27 @@
         sesi++;
         if (aliran) aliran.getTracks().forEach(t => t.stop());
         aliran = null; video.srcObject = null; layar.hidden = true;
+        aturFlash(false);
     }
+
+    // Flash (senter). Tombol hanya muncul kalau kamera dan browser mendukung
+    let nyala = false;
+    function aturFlash(on) {
+        nyala = on;
+        $('kamFlash').classList.toggle('on', on);
+        if (!aliran) $('kamFlash').hidden = true;
+    }
+    $('kamFlash').onclick = async () => {
+        try {
+            await aliran.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !nyala }] });
+            aturFlash(!nyala);
+        } catch (e) { console.error(e); alert('Flash tidak didukung browser ini.'); }
+    };
+
+    // Siapkan AI di latar belakang sejak web dibuka
+    let modelSiap = false, modelGagal = false;
+    const siapkanAI = () => muatModel().then(() => modelSiap = true).catch(e => { console.error(e); modelGagal = true; });
+    window.addEventListener('load', () => setTimeout(siapkanAI, 800));
 
     function gambarKotak(titik) {
         g.clearRect(0, 0, lapis.width, lapis.height);
@@ -30,7 +51,8 @@
     const luas = t => Math.abs(t.reduce((n, [x, y], i) => n + x * t[(i+1) % 4][1] - t[(i+1) % 4][0] * y, 0)) / 2;
 
     async function pantau(nomor) {
-        let lama = null, kosong = 0, pakaiAI = true;
+        let lama = null, kosong = 0;
+        if (modelGagal) { modelGagal = false; siapkanAI(); }
         while (nomor === sesi) {
             if (video.videoWidth) {
                 const skala = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
@@ -40,13 +62,13 @@
                 if (lapis.width !== video.videoWidth || lapis.height !== video.videoHeight) {
                     lapis.width = video.videoWidth; lapis.height = video.videoHeight;
                 }
+                // Selagi AI belum siap, pakai deteksi biasa supaya kotak langsung muncul
                 let titik = null;
-                if (pakaiAI) {
-                    if (!modelSiap) info.textContent = 'Menyiapkan AI...';
-                    try { await muatModel(); modelSiap = true; titik = await deteksiAI(kecil); }
-                    catch (e) { console.error(e); pakaiAI = false; }
+                if (modelSiap) {
+                    try { titik = await deteksiAI(kecil); }
+                    catch (e) { console.error(e); modelSiap = false; }
                 }
-                if (!pakaiAI) titik = deteksiSudut(kecil);
+                if (!modelSiap) titik = deteksiSudut(kecil);
                 if (nomor !== sesi) return;
                 if (titik && luas(titik) < kecil.width * kecil.height * 0.1) titik = null;
                 if (titik) {
@@ -62,7 +84,6 @@
             await new Promise(ok => setTimeout(ok, 120));
         }
     }
-    let modelSiap = false;
 
     async function buka() {
         tutup();
@@ -74,6 +95,7 @@
             if (nomor !== sesi) return s.getTracks().forEach(t => t.stop());   // sudah ditutup
             aliran = s; video.srcObject = s;
             await video.play();
+            $('kamFlash').hidden = !s.getVideoTracks()[0].getCapabilities?.().torch;
             pantau(nomor);
         } catch (e) {
             console.error(e); tutup();
